@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(MathSynth VERSION 1.0.0 LANGUAGES C CXX)
+project(TweenSynth VERSION 1.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -14,21 +14,21 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(JUCE)
 
-juce_add_plugin(MathSynth
-    COMPANY_NAME                "ThePaint3DHackerman"
+juce_add_plugin(TweenSynth
+    COMPANY_NAME                "Lin.iF"
     IS_SYNTH                    TRUE
     NEEDS_MIDI_INPUT            TRUE
     NEEDS_MIDI_OUTPUT           FALSE
     IS_MIDI_EFFECT              FALSE
     EDITOR_WANTS_KEYBOARD_FOCUS TRUE
     COPY_PLUGIN_AFTER_BUILD     FALSE
-    PLUGIN_MANUFACTURER_CODE    T3dh
-    PLUGIN_CODE                 Msyn
+    PLUGIN_MANUFACTURER_CODE    Linf
+    PLUGIN_CODE                 Tsyn
     FORMATS                     VST3 Standalone
-    PRODUCT_NAME                "MathSynth"
+    PRODUCT_NAME                "TweenSynth"
 )
 
-target_sources(MathSynth
+target_sources(TweenSynth
     PRIVATE
         Source/PluginProcessor.cpp
         Source/PluginEditor.cpp
@@ -40,7 +40,7 @@ target_sources(MathSynth
         Source/HardstyleDSP.h
 )
 
-target_compile_definitions(MathSynth
+target_compile_definitions(TweenSynth
     PUBLIC
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
@@ -48,7 +48,7 @@ target_compile_definitions(MathSynth
         JUCE_DISPLAY_SPLASH_SCREEN=0
 )
 
-target_link_libraries(MathSynth
+target_link_libraries(TweenSynth
     PRIVATE
         juce::juce_audio_utils
         juce::juce_dsp

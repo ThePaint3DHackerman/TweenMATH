@@ -64,7 +64,7 @@ void MathGraphComponent::paint(juce::Graphics& g) {
         if (b < static_cast<int>(halfBeats)) {
             g.setColour(palette.graphAxis);
             g.drawText("B" + juce::String(barNum++),
-                       static_cast<int>(gx) + 4, static_cast<int>(plot.getY()), 26, 12,
+                       static_cast<int>(gx) + 4, static_cast<int>(plot.getBottom()) - 13, 26, 12,
                        juce::Justification::centredLeft);
         }
     }
@@ -200,9 +200,13 @@ MathSynthAudioProcessorEditor::MathSynthAudioProcessorEditor(MathSynthAudioProce
     setResizeLimits(760, 500, 1320, 920);
 
     // Top bar
-    titleLabel.setFont(juce::FontOptions(14.5f, juce::Font::bold));
-    titleLabel.setJustificationType(juce::Justification::centredLeft);
+    titleLabel.setFont(juce::FontOptions(13.5f, juce::Font::bold));
+    titleLabel.setJustificationType(juce::Justification::bottomLeft);
     addAndMakeVisible(titleLabel);
+
+    authorLabel.setFont(juce::FontOptions(9.5f));
+    authorLabel.setJustificationType(juce::Justification::topLeft);
+    addAndMakeVisible(authorLabel);
 
     const auto& presets = mathsynth::getFactoryPresets();
     for (int i = 0; i < static_cast<int>(presets.size()); ++i) {
@@ -395,6 +399,7 @@ void MathSynthAudioProcessorEditor::applyTheme() {
     styleCombo(mouthLfoSyncBox);
 
     titleLabel.setColour(juce::Label::textColourId, palette.textPrimary);
+    authorLabel.setColour(juce::Label::textColourId, palette.textSecondary);
     bpmMidiLabel.setColour(juce::Label::textColourId, palette.textPrimary);
     eqHintLabel.setColour(juce::Label::textColourId, palette.textSecondary);
     synthSectionLabel.setColour(juce::Label::textColourId, palette.accentSynth);
@@ -487,8 +492,10 @@ void MathSynthAudioProcessorEditor::resized() {
     auto area = getLocalBounds().reduced(10);
 
     // Top toolbar (30px)
-    auto topBar = area.removeFromTop(28);
-    titleLabel.setBounds(topBar.removeFromLeft(94));
+    auto topBar = area.removeFromTop(30);
+    auto brandBlock = topBar.removeFromLeft(96);
+    titleLabel.setBounds(brandBlock.removeFromTop(17));
+    authorLabel.setBounds(brandBlock);
     topBar.removeFromLeft(4);
     presetBox.setBounds(topBar.removeFromLeft(250));
     topBar.removeFromLeft(6);

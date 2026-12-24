@@ -319,7 +319,8 @@ private:
     juce::Rectangle<int> eqCardBounds;
 
     // Top bar
-    juce::Label titleLabel { {}, "TweenMATH" };
+    juce::Label titleLabel { {}, "TweenSynth" };
+    juce::Label authorLabel { {}, "by Lin.iF" };
     juce::ComboBox presetBox;
     juce::ComboBox loopBarsBox;
     juce::ComboBox triggerModeBox;
