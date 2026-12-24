@@ -1,0 +1,35 @@
+name: Build MathSynth VST3 (Windows)
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-2022
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure CMake
+        run: cmake -B build -G "Visual Studio 17 2022" -A x64
+
+      - name: Build VST3 and Standalone (Release)
+        run: cmake --build build --config Release --target MathSynth_VST3 MathSynth_Standalone --parallel
+
+      - name: Package Build Artifacts
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item -Recurse "build/MathSynth_artefacts/Release/VST3/MathSynth.vst3" "dist/MathSynth.vst3"
+          Copy-Item "build/MathSynth_artefacts/Release/Standalone/MathSynth.exe" "dist/MathSynth.exe"
+
+      - name: Upload Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: MathSynth-Windows-x64
+          path: dist/
