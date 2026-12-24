@@ -1,36 +1,22 @@
-# MathSynth VST3
+# TweenMATH (MathSynth VST3)
 
-A JUCE 8.0.8 VST3 & Standalone synthesizer for FL Studio (and any VST3 host) that turns mathematical equations (`y = f(x)`) into 4-bar and 8-bar hardstyle/rawstyle synth loops, complete with a live graphing canvas and a built-in **Mouth Formant ("Ough–Wah")** vocal-tract resonator.
+A JUCE 8.0.8 VST3 & Standalone synthesizer for FL Studio (and any VST3 host) that turns Desmos-style mathematical equations (`y = f(x)`) into 4-bar and 8-bar hardstyle/rawstyle synth loops, complete with a live graphing canvas and a built-in **Mouth Formant ("Ough–Wah")** vocal-tract resonator.
 
 ## Features
 
-- **Real-Time Equation Compiler (`MathExpr.h`)**: Write `y = ...` plus helper variables (`t`, `u`, `v`, `b`, `p`, `d`, `r`, `m`, `n`, `z`, `h`, ...) and 1-argument functions (`L(k) = ...`) in Desmos/Sound Factory order. Compiles to lock-free, allocation-free bytecode.
-- **4-Bar & 8-Bar DAW-Synced Loops**: Syncs directly to FL Studio's transport & BPM (`x ∈ [-8, 8]` for 4 bars, `x ∈ [-16, 16]` for 8 bars, where 1 unit of `x` = 1 beat), or audition standalone via the `Play` toggle.
-- **8 Built-In Presets**: Includes faithful math recreations of all 6 stages from *"What if math was a boss fight?"* plus dedicated 4-Bar Euphoric Hardstyle and 8-Bar Rawstyle Zaag/Gated Kick patches.
-- **Mouth Formant ("Ough–Wah") Effect (`FormantFilter.h`)**: 3 parallel resonant biquad bandpass formant filters (F1, F2, F3) modeling an oral cavity held near a speaker. Automate **Mouth Open** in FL Studio or enable the BPM-synced **Mouth LFO** (`1/8` to `4 Bars`) to sweep continuously from closed *"Ough"* (`/u/`) to wide *"Wah"* (`/ɑ/` / `/æ/` / `/i/`).
-- **Minimalist UI**: Dark/Light ("Desmos Paper") theme toggle, live `y = f(x)` graph with glowing playhead dot, collapsible monospace equation editor, and slim technical sliders.
+- **Piano Roll MIDI Activation & Trigger Modes**:
+  - **MIDI Gate** *(default)*: Plays immediately whenever you press or hold a key on FL Studio's Piano Roll (even with transport stopped) or play notes in a pattern, transposing pitch relative to `C5` (MIDI 60).
+  - **MIDI Restart**: Restarts the 4-bar/8-bar equation loop cleanly from Bar 1 on every new MIDI note-on.
+  - **Host Sync**: Runs continuously with FL Studio's transport (and still responds to Piano Roll keys when stopped).
+- **Native FL Studio Right-Click Automation**: Right-click any slider, label, dropdown, or toggle to open FL Studio's native VST3 context menu (**Create automation clip**, **Link to controller**, etc.).
+- **Real-Time Equation Compiler (`MathExpr.h`)**: Write `y = ...` plus helper variables (`t`, `u`, `v`, `b`, `p`, `d`, `r`, `m`, `n`, `z`, `h`, ...) and 1-argument functions (`L(k) = ...`) in Desmos/Sound Factory order.
+- **8 Built-In Presets**: Recreates all 6 stages from *"What if math was a boss fight?"* plus 4-Bar Euphoric Hardstyle and 8-Bar Rawstyle Zaag/Gated Kick patches.
+- **Mouth Formant ("Ough–Wah") Filter (`FormantFilter.h`)**: 3 parallel resonant biquad bandpass formant filters (F1, F2, F3) with a live Mouth Aperture visualizer and BPM-synced LFO (`1/8` to `4 Bars`).
+- **High-Contrast Dark & Light Themes**: Toggle between FL Studio Dark Slate and crisp jet-black-on-white Desmos Paper mode.
 
-## Quick Build via GitHub Actions (No Local Visual Studio Needed)
+## Quick Build via GitHub Actions
 
-1. Push this folder to a new GitHub repository.
-2. Open the **Actions** tab and run **Build MathSynth VST3 (Windows)** (it also runs automatically on push).
+1. Make sure `.github/workflows/build.yml` is committed to your repository (GitHub's web uploader skips hidden `.github` folders unless created directly or pushed via Git).
+2. Open the **Actions** tab and run **Build MathSynth VST3 (Windows)** (also runs automatically on push).
 3. Download the `MathSynth-Windows-x64` artifact containing `MathSynth.vst3` and `MathSynth.exe`.
 4. Copy `MathSynth.vst3` into `C:\Program Files\Common Files\VST3\` and rescan plugins in FL Studio.
-
-## Local Build (Windows / Visual Studio 2022)
-
-```powershell
-cmake -B build -G "Visual Studio 17 2022" -A x64
-cmake --build build --config Release --target MathSynth_VST3 MathSynth_Standalone --parallel
-```
-
-Built outputs are placed in `build/MathSynth_artefacts/Release/VST3/MathSynth.vst3` and `build/MathSynth_artefacts/Release/Standalone/MathSynth.exe`.
-
-## Equation Syntax Reference
-
-- **Output**: `y = <expression>` (mapped to pitch as `C4 + Transpose + y * PitchScale` semitones; `y = 0` mutes the gate when `Mute y=0` is enabled).
-- **Time Variable**: `x` (1 unit = 1 quarter-note beat; `[-8, 8]` for 4 bars, `[-16, 16]` for 8 bars).
-- **Operators**: `+`, `-`, `*`, `/`, `^`, `<`, `<=`, `>`, `>=`, `==`, `!=`
-- **Functions**: `piecewise(c1, v1, c2, v2, ..., default)`, `mod(a, b)`, `sin`, `cos`, `tan`, `tanh`, `exp`, `log`, `sqrt`, `abs`, `floor`, `ceil`, `round`, `sign`, `min`, `max`, `clamp`, `pow`
-- **Constants**: `pi`, `tau`, `e`
-- **Comments**: Lines or trailing text starting with `#` or `//` are ignored.

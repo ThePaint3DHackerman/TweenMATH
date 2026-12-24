@@ -16,6 +16,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout MathSynthAudioProcessor::cre
         juce::StringArray { "4 Bars", "8 Bars" }, 0));
 
     params.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID("triggerMode", 1), "Trigger Mode",
+        juce::StringArray { "MIDI Gate", "MIDI Restart", "Host Sync" }, 0));
+
+    params.push_back(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID("waveform", 1), "Waveform",
         juce::StringArray { "Saw", "Square", "RawFold", "Sine", "SubSaw" }, 2));
 
@@ -75,10 +79,16 @@ juce::AudioProcessorValueTreeState::ParameterLayout MathSynthAudioProcessor::cre
 
 void MathSynthAudioProcessor::prepareToPlay(double sampleRate, int /*samplesPerBlock*/) {
     hostSampleRate = (sampleRate > 8000.0) ? sampleRate : 44100.0;
+    heldNotes.fill(false);
+    heldNoteCount = 0;
+    activeMidiNote.store(-1, std::memory_order_relaxed);
     engine.prepare(hostSampleRate);
 }
 
 void MathSynthAudioProcessor::releaseResources() {
+    heldNotes.fill(false);
+    heldNoteCount = 0;
+    activeMidiNote.store(-1, std::memory_order_relaxed);
     engine.reset();
 }
 
@@ -143,14 +153,6 @@ void MathSynthAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juc
     const int numSamples = buffer.getNumSamples();
     const int numChannels = buffer.getNumChannels();
 
-    // Optional MIDI transposition (C4 = MIDI 60 is 0 semitones)
-    for (const auto metadata : midiMessages) {
-        const auto msg = metadata.getMessage();
-        if (msg.isNoteOn()) {
-            midiTranspose = static_cast<float>(msg.getNoteNumber() - 60);
-        }
-    }
-
     // Grab compiled program snapshot without blocking audio thread if UI is compiling
     std::shared_ptr<mathsynth::CompiledProgram> prog;
     {
@@ -174,10 +176,13 @@ void MathSynthAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juc
     p.mouthLfoSync  = static_cast<int>(std::round(*apvts.getRawParameterValue("mouthLfoSync")));
     p.mouthLfoDepth = *apvts.getRawParameterValue("mouthLfoDepth");
 
-    const bool freeRun = (*apvts.getRawParameterValue("freeRun") >= 0.5f);
+    const int triggerMode = static_cast<int>(std::round(*apvts.getRawParameterValue("triggerMode")));
+    const bool freeRun    = (*apvts.getRawParameterValue("freeRun") >= 0.5f);
+
     double bpm = static_cast<double>(*apvts.getRawParameterValue("internalBpm"));
     bool hostPlaying = false;
-    double beatPos = internalBeatPos.load(std::memory_order_relaxed);
+    bool hasHostPpq = false;
+    double hostPpq = 0.0;
 
     if (auto* ph = getPlayHead()) {
         if (auto posInfo = ph->getPosition()) {
@@ -186,43 +191,110 @@ void MathSynthAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juc
                     bpm = *hostBpm;
             }
             hostPlaying = posInfo->getIsPlaying();
-            if (hostPlaying) {
-                if (auto ppq = posInfo->getPpqPosition()) {
-                    beatPos = *ppq;
-                }
+            if (auto ppq = posInfo->getPpqPosition()) {
+                hostPpq = *ppq;
+                hasHostPpq = true;
             }
         }
     }
 
     currentBpm.store(bpm, std::memory_order_relaxed);
-    const bool playing = hostPlaying || freeRun;
-    transportActive.store(playing, std::memory_order_relaxed);
 
-    if (!playing || !prog || !prog->valid) {
+    if (!prog || !prog->valid) {
         buffer.clear();
+        voiceActiveFlag.store(false, std::memory_order_relaxed);
         return;
     }
 
+    const double totalBeats = (p.loopBars == 8) ? 32.0 : 16.0;
     const double beatsPerSample = (bpm / 60.0) / hostSampleRate;
+
+    double localBeat = internalBeatPos.load(std::memory_order_relaxed);
     double lastX = playheadX.load(std::memory_order_relaxed);
     double lastY = playheadY.load(std::memory_order_relaxed);
 
+    auto midiIt = midiMessages.cbegin();
+    const auto midiEnd = midiMessages.cend();
+
+    bool anyActiveInBlock = false;
+
     for (int i = 0; i < numSamples; ++i) {
-        double sample = engine.processSample(prog.get(), beatPos, p, midiTranspose, lastX, lastY);
+        // Sample-accurate MIDI event processing
+        while (midiIt != midiEnd && (*midiIt).samplePosition <= i) {
+            const auto msg = (*midiIt).getMessage();
+            if (msg.isNoteOn()) {
+                const int note = msg.getNoteNumber();
+                if (note >= 0 && note < 128) {
+                    const bool wasIdle = (heldNoteCount == 0);
+                    if (!heldNotes[static_cast<size_t>(note)]) {
+                        heldNotes[static_cast<size_t>(note)] = true;
+                        ++heldNoteCount;
+                    }
+                    lastMidiNote = note;
+                    // In FL Studio, C5 = MIDI 60 (default root), C4 = MIDI 48 (-12 st).
+                    midiTranspose = static_cast<float>(note - 60);
+
+                    // Restart loop cleanly at Bar 1 when pressing a key while stopped or in MIDI Restart mode
+                    if (wasIdle && (!hostPlaying || triggerMode == 1)) {
+                        localBeat = 0.0;
+                    }
+                }
+            } else if (msg.isNoteOff()) {
+                const int note = msg.getNoteNumber();
+                if (note >= 0 && note < 128 && heldNotes[static_cast<size_t>(note)]) {
+                    heldNotes[static_cast<size_t>(note)] = false;
+                    heldNoteCount = std::max(0, heldNoteCount - 1);
+                    if (heldNoteCount > 0) {
+                        for (int n = 127; n >= 0; --n) {
+                            if (heldNotes[static_cast<size_t>(n)]) {
+                                lastMidiNote = n;
+                                midiTranspose = static_cast<float>(n - 60);
+                                break;
+                            }
+                        }
+                    }
+                }
+            } else if (msg.isAllNotesOff() || msg.isAllSoundOff()) {
+                heldNotes.fill(false);
+                heldNoteCount = 0;
+            }
+            ++midiIt;
+        }
+
+        // Determine if voice is active for this sample:
+        // - Mode 0 (MIDI Gate):    Plays when any Piano Roll / MIDI note is held OR Play button is ON
+        // - Mode 1 (MIDI Restart): Same as MIDI Gate, always restarting from Bar 1 on new note-on
+        // - Mode 2 (Host Sync):    Plays when DAW transport is playing OR any MIDI note is held OR Play is ON
+        const bool midiHeld = (heldNoteCount > 0);
+        const bool voiceActive = freeRun || midiHeld || (triggerMode == 2 && hostPlaying);
+        if (voiceActive)
+            anyActiveInBlock = true;
+
+        // Choose beat clock:
+        // Lock to host PPQ when DAW transport is playing (unless in MIDI Restart mode with MIDI held)
+        double sampleBeat = localBeat;
+        if (hostPlaying && hasHostPpq && !(triggerMode == 1 && midiHeld)) {
+            sampleBeat = hostPpq + static_cast<double>(i) * beatsPerSample;
+        }
+
+        double sample = engine.processSample(prog.get(), sampleBeat, p, midiTranspose, voiceActive, lastX, lastY);
         float outF = static_cast<float>(sample);
         for (int ch = 0; ch < numChannels; ++ch)
             buffer.setSample(ch, i, outF);
-        beatPos += beatsPerSample;
+
+        if (voiceActive) {
+            localBeat += beatsPerSample;
+            if (localBeat >= totalBeats)
+                localBeat -= totalBeats * std::floor(localBeat / totalBeats);
+        }
     }
 
-    if (!hostPlaying) {
-        const double totalBeats = (p.loopBars == 8) ? 32.0 : 16.0;
-        beatPos = beatPos - totalBeats * std::floor(beatPos / totalBeats);
-        internalBeatPos.store(beatPos, std::memory_order_relaxed);
-    }
-
+    internalBeatPos.store(localBeat, std::memory_order_relaxed);
     playheadX.store(lastX, std::memory_order_relaxed);
     playheadY.store(lastY, std::memory_order_relaxed);
+    liveMouthOpen.store(engine.getLastEffectiveMouthOpen(), std::memory_order_relaxed);
+    voiceActiveFlag.store(anyActiveInBlock, std::memory_order_relaxed);
+    activeMidiNote.store(heldNoteCount > 0 ? lastMidiNote : -1, std::memory_order_relaxed);
 }
 
 int MathSynthAudioProcessor::getNumPrograms() {
